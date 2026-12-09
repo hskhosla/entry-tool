@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Spreadsheet Entry Tool</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#f0f4f8;color:#172b42;margin:0;padding:24px}main{max-width:650px;margin:auto;background:white;padding:24px;border-radius:18px;box-shadow:0 8px 30px #17324a15}h1{font-size:25px;margin:0 0 8px}p{color:#53677b}label{display:block;font-weight:600;margin:16px 0 8px}input,button{font:inherit;padding:13px;border-radius:9px}input{min-width:0;max-width:100%;width:100%;border:1px solid #aab8c7}button{touch-action:manipulation;border:0;background:#174e82;color:white;cursor:pointer}button:disabled{opacity:.35;cursor:default}.row{display:flex;gap:10px;align-items:center;margin-top:16px}.row button:last-child{margin-left:auto}.choice{flex:1;background:#e8eff6;color:#174e82}.choice.active{background:#174e82;color:white}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}td,th{text-align:left;padding:10px 5px;border-bottom:1px solid #dce4ed;overflow-wrap:anywhere}td button{padding:6px;background:#e8eff6;color:#174e82}#plus{font-size:24px;background:#087b53;padding:5px 20px}#done{background:#174e82;width:100%;margin-top:20px}.muted{font-size:13px} [hidden]{display:none!important}</style><main><h1>Spreadsheet Entry Tool</h1><p>Enter one record at a time.</p><div id="progress" class="muted">If this message remains visible, this preview is not running JavaScript. Open the tool as a web page in a browser rather than in Files preview.</div><form id="form"><section id="s0"><label for="name">Name</label><input id="name" autocomplete="off" placeholder="Enter full name"></section><section id="s1" hidden><label for="date">Date</label><input id="date" type="date"></section><section id="s2" hidden><label>Select I or G</label><div class="row"><button type="button" class="choice" id="i">I</button><button type="button" class="choice" id="g">G</button></div></section><div class="row"><button type="button" id="back">Back</button><button type="button" id="next">Next</button><button type="button" id="plus" title="Add another entry" aria-label="Add another entry" disabled>+</button></div></form><p id="status" role="status"></p><h2 style="font-size:18px">Entries <span id="count">0</span></h2><table><thead><tr><th>Name</th><th>Date</th><th>I/G</th><th></th></tr></thead><tbody id="rows"></tbody></table><button type="button" id="done" disabled>Entries complete</button><p class="muted">Exports a native Excel XLSX file with seven columns and no headings. Entries stay in this page until it is closed or refreshed.</p></main><script>
+(function(){
+'use strict';
+
+function makeXlsx(records){
+ var enc=new TextEncoder();
+ function xml(s){return s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+ var ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships', pkg='http://schemas.openxmlformats.org/package/2006/relationships';
+ var files={
+ '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+ '_rels/.rels':'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+ 'xl/workbook.xml':'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="Entries" sheetId="1" r:id="rId1"/></sheets></workbook>',
+ 'xl/_rels/workbook.xml.rels':'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+ 'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+ns+'"><dimension ref="A1:G'+records.length+'"/><cols><col min="2" max="2" width="30" customWidth="1"/><col min="5" max="5" width="14" customWidth="1"/></cols><sheetData>'+records.map(function(r,i){return '<row r="'+(i+1)+'">'+r.map(function(v,j){return '<c r="'+['B','E','G'][j]+(i+1)+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';}).join('')+'</row>';}).join('')+'</sheetData></worksheet>'};
+ var parts=[],central=[],offset=0,total=0;
+ function header(n){return new Uint8Array(n);}
+ function put(b,o,v,n){for(var i=0;i<n;i++)b[o+i]=(v>>>(8*i))&255;}
+ function crc(b){var c=-1;for(var i=0;i<b.length;i++){c^=b[i];for(var j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^-1)>>>0;}
+ Object.keys(files).forEach(function(k){var name=enc.encode(k),data=enc.encode(files[k]),c=crc(data),h=header(30),d=header(46);put(h,0,0x04034b50,4);put(h,4,20,2);put(h,14,c,4);put(h,18,data.length,4);put(h,22,data.length,4);put(h,26,name.length,2);put(d,0,0x02014b50,4);put(d,4,20,2);put(d,6,20,2);put(d,16,c,4);put(d,20,data.length,4);put(d,24,data.length,4);put(d,28,name.length,2);put(d,42,offset,4);parts.push(h,name,data);central.push(d,name);offset+=h.length+name.length+data.length;total+=d.length+name.length;});
+ var end=header(22),count=Object.keys(files).length;put(end,0,0x06054b50,4);put(end,8,count,2);put(end,10,count,2);put(end,12,total,4);put(end,16,offset,4);return new Blob(parts.concat(central,[end]));
+}
+
+function $(id){return document.getElementById(id);}
+var step=0,kind='',records=[],months='JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+function fmt(d){var a=d.split('-');return a[2]+months[Number(a[1])-1]+a[0].slice(-2);}
+function ready(){return $('name').value.trim() && $('date').value && kind;}
+function render(){
+ for(var j=0;j<3;j++) $('s'+j).style.display=j===step?'block':'none';
+ $('progress').textContent='Step '+(step+1)+' of 3';
+ $('back').disabled=step===0; $('next').style.display=step===2?'none':'';
+ $('plus').disabled=!(step===2 && ready()); $('done').disabled=!(records.length || ready());
+ $('i').className='choice'+(kind==='I'?' active':''); $('g').className='choice'+(kind==='G'?' active':'');
+ $('count').textContent=records.length;
+}
+function drawRows(){
+ var body=$('rows'); while(body.firstChild)body.removeChild(body.firstChild);
+ records.forEach(function(r,j){var tr=document.createElement('tr');r.forEach(function(v){var td=document.createElement('td');td.textContent=v;tr.appendChild(td);});var td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='Remove';b.onclick=function(){records.splice(j,1);drawRows();render();};td.appendChild(b);tr.appendChild(td);body.appendChild(tr);});
+}
+function save(){records.push([$('name').value.trim(),fmt($('date').value),kind]);$('name').value='';$('date').value='';kind='';step=0;drawRows();render();}
+function next(){if((step===0&&!$('name').value.trim())||(step===1&&!$('date').value)){$('status').textContent='Please enter a value.';return;}if(step<2)step++;$('status').textContent='';render();}
+$('next').onclick=next;
+$('form').onsubmit=function(e){e.preventDefault();next();};
+$('back').onclick=function(){if(step>0)step--;render();};
+$('i').onclick=function(){kind='I';render();};$('g').onclick=function(){kind='G';render();};
+$('plus').onclick=function(){if(ready()){save();$('status').textContent='Entry added. Enter the next name.';$('name').focus();}};
+$('name').oninput=render;$('name').onchange=render;$('date').oninput=render;$('date').onchange=render;
+$('done').onclick=function(){if(ready())save();else if($('name').value.trim()||$('date').value||kind){$('status').textContent='Please finish the current entry before exporting.';return;}if(!records.length)return;
+ function quote(v){return '"'+v.replace(/"/g,'""')+'"';}
+ var bytes=makeXlsx(records);
+ var blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Entries.xlsx';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},60000);$('status').textContent='Spreadsheet generated. If it opens in a preview, use Share and Save to Files.';
+};
+for(var j=0;j<3;j++) $('s'+j).removeAttribute('hidden');
+render();
+})();
+</script></html>
